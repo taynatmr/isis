@@ -288,7 +288,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 110</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 111</div>
             </div>
         </aside>
 
@@ -8926,14 +8926,14 @@
         function dashMedsHtml(today) {
             const due = appData.saude.meds.filter(m => medDueOn(m, today)), taken = due.filter(m => isMedTaken(m.id, today)), miss = due.filter(m => !isMedTaken(m.id, today));
             const done = due.length > 0 && !miss.length;
-            return `<div onclick="switchTab('saude')" class="cursor-pointer hover:shadow-md transition bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3" title="Abrir Saúde">
+            return `<div onclick="switchTab('saude')" class="cursor-pointer hover:shadow-md transition bg-white dark:bg-slate-800 rounded-xl sm:rounded-2xl px-3 py-2 sm:p-5 shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 sm:gap-3" title="Abrir Saúde">
                 <div class="min-w-0">
-                    <p class="text-xs font-medium text-slate-400 uppercase">Remédios hoje</p>
-                    ${due.length ? `<h3 class="text-xl font-bold ${done ? 'text-emerald-600' : 'text-slate-800 dark:text-white'} mt-1">${taken.length}/${due.length} tomados</h3>
-                    <p class="text-[10px] ${done ? 'text-emerald-600' : 'text-amber-600'} mt-1 truncate">${done ? 'Tudo certo por hoje' : 'Falta: ' + miss.slice(0, 3).map(m => esc(m.name)).join(', ') + (miss.length > 3 ? '…' : '')}</p>`
-                    : `<h3 class="text-xl font-bold text-slate-800 dark:text-white mt-1">Nenhum</h3><p class="text-[10px] text-slate-400 mt-1">Sem remédio previsto hoje</p>`}
+                    <p class="text-[10px] sm:text-xs font-medium text-slate-400 uppercase">Remédios hoje</p>
+                    ${due.length ? `<h3 class="text-sm sm:text-xl font-bold ${done ? 'text-emerald-600' : 'text-slate-800 dark:text-white'} sm:mt-1">${taken.length}/${due.length} tomados</h3>
+                    <p class="text-[10px] ${done ? 'text-emerald-600' : 'text-amber-600'} sm:mt-1 truncate">${done ? 'Tudo certo por hoje' : 'Falta: ' + miss.slice(0, 3).map(m => esc(m.name)).join(', ') + (miss.length > 3 ? '…' : '')}</p>`
+                    : `<h3 class="text-sm sm:text-xl font-bold text-slate-800 dark:text-white sm:mt-1">Nenhum</h3><p class="text-[10px] text-slate-400 sm:mt-1">Sem remédio previsto hoje</p>`}
                 </div>
-                <div class="w-12 h-12 shrink-0 rounded-2xl ${done || !due.length ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-500'} flex items-center justify-center text-xl"><i class="fa-solid fa-pills"></i></div>
+                <div class="w-8 h-8 sm:w-12 sm:h-12 shrink-0 rounded-xl sm:rounded-2xl ${done || !due.length ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-500'} flex items-center justify-center text-sm sm:text-xl"><i class="fa-solid fa-pills"></i></div>
             </div>`;
         }
         function dashFundHtml() {
