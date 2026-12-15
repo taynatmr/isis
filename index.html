@@ -291,7 +291,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 112</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 115</div>
             </div>
         </aside>
 
@@ -4672,7 +4672,7 @@
                         </div>
                     </div>`;
             showModal(id ? 'Editar Transação' : (preset ? 'Duplicar Transação' : 'Inserir Transação'), `
-                <form id="fin-form" onsubmit="saveFinance(event, '${id || ''}')" class="space-y-4">
+                <form id="fin-form" data-edit="${id ? '1' : ''}" onsubmit="saveFinance(event, '${id || ''}')" class="space-y-4">
                     ${t.cardInvoice ? `<div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-xs text-indigo-800 dark:text-indigo-200">
                         <i class="fa-solid fa-credit-card mr-1"></i><b>Fatura do cartão de crédito.</b> Escolha abaixo o banco/conta de onde sai o pagamento e o status. Valor, data e descrição vêm das compras do cartão.
                         <button type="button" onclick="closeModal(); cardSelectedId='${t.cardInvoice.cardId}'; cardInvMonth='${t.cardInvoice.inv}'; switchTab('cartao')" class="ml-1 font-bold underline">Ver compras desta fatura</button>
@@ -4691,6 +4691,14 @@
                             <select id="fin-status" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm">
                                 ${finStatusOpts(t.type, st)}
                             </select>
+                        </div>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2">
+                        <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"><input type="checkbox" id="fin-partial" ${t.partial ? 'checked' : ''} onchange="finPartToggle(this.checked)"> Pagamento parcial <span class="font-normal text-slate-400">(pagar em partes, em datas diferentes)</span></label>
+                        <div id="fin-part-box" class="${t.partial ? '' : 'hidden'} mt-2 space-y-2">
+                            <div id="fin-part-rows" class="space-y-2">${(t.pagamentos || []).map(finPartRowHtml).join('')}</div>
+                            <button type="button" onclick="finPartAddRow()" class="text-xs font-bold text-teal-600 dark:text-teal-400"><i class="fa-solid fa-plus mr-1"></i>Adicionar pagamento</button>
+                            <p class="text-[10px] text-slate-400">O que não for pago aqui fica pendente até o vencimento.</p>
                         </div>
                     </div>
                     <div>
@@ -4889,10 +4897,24 @@
             const grossAmt = Number(document.getElementById('fin-amount').value) || 0, discRaw = (document.getElementById('fin-disc') || {}).value || '';
             const discVal = finDiscParse(discRaw, grossAmt), amount = discVal ? (grossAmt - discVal).toFixed(2) : document.getElementById('fin-amount').value;
             const discMeta = discVal ? { desconto: discRaw.trim(), valorBruto: grossAmt.toFixed(2) } : null;
+            const partOn = !!(document.getElementById('fin-partial') || {}).checked, partRows = partOn ? finPartRead() : [];
             const category = catResolveNew(document.getElementById('fin-category').value);
             const date = document.getElementById('fin-date').value, payDate = (document.getElementById('fin-paydate') || {}).value || '';
             const accId = document.getElementById('fin-acc').value;
             const toAccId = type === 'transferencia' ? document.getElementById('fin-to').value : '';
+            if (type === 'transferencia' && toAccId.startsWith('card:')) {   // transferência para cartão = pagamento parcial da fatura
+                if (id) { showToast('Para pagar fatura, crie uma nova transferência.', 'warning'); return; }
+                const cid = toAccId.slice(5), key = (document.getElementById('fin-to-inv') || {}).value;
+                if (!accId || isHabId(accId)) { showToast('Escolha a conta de origem do pagamento.', 'warning'); return; }
+                if (!(Number(amount) > 0)) { showToast('Informe o valor.', 'warning'); return; }
+                syncCardInvoices();
+                const inv = key && cardInvoiceTx(cid, key);
+                if (!inv) { showToast('Essa fatura ainda não tem lançamentos.', 'warning'); return; }
+                inv.partial = true; inv.pagamentos = (inv.pagamentos || []).concat([{ id: uid(), date: date || localDateStr(), accId, valor: Math.min(Number(amount), Math.max(finRest(inv), 0) || Number(amount)), transfer: true }]);
+                finPartSync(inv);
+                saveAppData(); closeModal(); renderCurrentTabContent(); showToast('Pagamento parcial da fatura registrado (' + (finRest(inv) > 0 ? 'restam R$ ' + money(finRest(inv)) : 'fatura quitada') + ').', 'success');
+                return;
+            }
             if (type === 'transferencia' && (!accId || !toAccId || accId === toAccId)) { showToast('Na transferência, escolha duas contas diferentes (origem e destino).', 'warning'); return; }
             const newAtts = await storeFiles(document.getElementById('fin-files').files);
             const hb = document.getElementById('fin-hab');
@@ -4904,7 +4926,7 @@
                 const tr = appData.financeiro.transactions.find(x => x.id === id);
                 const FK = ['type', 'desc', 'category', 'accId', 'toAccId', 'habitacional', 'habPerson'], fb = {}; if (tr) FK.forEach(k => fb[k] = tr[k]);
                 if (tr) {
-                    tr.type = type; tr.status = status; tr.desc = desc; tr.amount = amount; delete tr.desconto; delete tr.valorBruto; if (discMeta && !tr.installment && !tr.share) Object.assign(tr, discMeta); tr.category = category; tr.date = date; tr.accId = accId; tr.toAccId = toAccId;
+                    tr.type = type; tr.status = status; tr.desc = desc; tr.amount = amount; delete tr.desconto; delete tr.valorBruto; if (discMeta && !tr.installment && !tr.share) Object.assign(tr, discMeta); delete tr.partial; delete tr.pagamentos; if (partOn && !tr.installment && !tr.share) { tr.partial = true; tr.pagamentos = partRows; finPartSync(tr); } tr.category = category; tr.date = date; tr.accId = accId; tr.toAccId = toAccId;
                     if (!tr.cardInvoice) { if (habitacional) { tr.habitacional = true; tr.habPerson = habPerson; } else { delete tr.habitacional; delete tr.habPerson; } }
                     const toRemove = Array.from(document.querySelectorAll('.fin-remove-att:checked')).map(c => c.value);
                     toRemove.forEach(rid => deleteStoredFile(rid));
@@ -4934,7 +4956,8 @@
                         const u = document.getElementById('fin-rec-until').value, ed = document.getElementById('fin-rec-date').value;
                         if (u === 'data' && (!ed || ed < date)) { showToast('Informe a última data (igual ou depois da data do lançamento).', 'warning'); return; }
                     }
-                    const tx = finApplyExtra(Object.assign({ id: uid(), type, status, desc, amount, category, date, accId, toAccId, attachments: newAtts }, discMeta || {}, habitacional ? { habitacional: true, habPerson } : {}));
+                    const tx = finApplyExtra(Object.assign({ id: uid(), type, status, desc, amount, category, date, accId, toAccId, attachments: newAtts }, discMeta || {}, (partOn && n === 1) ? { partial: true, pagamentos: partRows } : {}, habitacional ? { habitacional: true, habPerson } : {}));
+                    if (tx.partial) finPartSync(tx);
                     appData.financeiro.transactions.push(tx);
                     if (recOn) finMakeRecurring(tx);
                 } else {
@@ -4960,7 +4983,7 @@
         function viewFinance(id) {
             const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
             const tipo = { despesa: 'Despesa', receita: 'Receita', transferencia: 'Transferência entre contas' }[t.type] || t.type;
-            const st = t.status === 'pendente' ? 'Pendente' : (t.type === 'receita' ? 'Recebido' : (t.type === 'transferencia' ? 'Efetuada' : 'Pago'));
+            const st = finSt(t) === 'parcial' ? 'Parcial' : t.status === 'pendente' ? 'Pendente' : (t.type === 'receita' ? 'Recebido' : (t.type === 'transferencia' ? 'Efetuada' : 'Pago'));
             const a1 = accById(t.accId), a2 = accById(t.toAccId), pl = plano(), pn = k => k === 'p1' ? pl.people[0].name : k === 'p2' ? pl.people[1].name : '';
             const hp = t.habPerson && appData.habitacao.people.find(p => p.id === t.habPerson);
             const debt = t.debtId && (pl.debts || []).find(d => d.id === t.debtId);
@@ -4973,6 +4996,7 @@
                 <div class="col-span-2"><p class="text-lg font-bold text-slate-800 dark:text-white break-words">${esc(t.desc)}</p><p class="text-xl font-bold ${t.type === 'receita' ? 'text-emerald-600' : t.type === 'despesa' ? 'text-rose-600' : 'text-sky-600'}">R$ ${money(t.amount)}</p></div>
                 ${R('Tipo', tipo)}${R('Status', st)}${R('Categoria', esc(t.category || ''))}${R(t.type === 'transferencia' ? 'Conta de origem' : 'Cartão / Conta', a1 ? esc(accLabel(a1)) : '')}${t.type === 'transferencia' ? R('Conta de destino', a2 ? esc(accLabel(a2)) : '') : ''}
                 ${R('Vencimento', fmtBR(t.date))}${R('Pagamento', t.payDate ? fmtBR(t.payDate) : '')}
+                ${(t.pagamentos || []).length ? `<div class="col-span-2"><p class="text-[10px] font-bold text-slate-400 uppercase mb-1">Pagamentos parciais</p><div class="rounded-xl border border-emerald-100 dark:border-emerald-900/40 divide-y divide-emerald-100 dark:divide-emerald-900/40 text-sm">${(t.pagamentos || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(p => `<div class="px-3 py-1.5 flex justify-between"><span>${p.date ? fmtBR(p.date) : 'Sem data'}</span><span class="text-[11px] text-slate-500 truncate px-2">${esc(accById(p.accId !== undefined ? p.accId : t.accId) ? accLabel(accById(p.accId !== undefined ? p.accId : t.accId)) : 'Sem conta')}</span><span class="font-semibold">R$ ${money(Number(p.valor) || 0)}</span></div>`).join('')}<div class="px-3 py-1.5 flex justify-between text-amber-700"><span>Restante</span><span class="font-semibold">R$ ${money(finRest(t))}</span></div></div></div>` : ''}
                 ${R('Parcela', t.installment ? t.installment.n + ' de ' + t.installment.total : '')}${R('Habitacional', t.habitacional ? 'Sim' + (hp ? ' · ' + esc(hp.name) : '') : '')}
                 ${R('De quem', t.owner ? esc(pn(t.owner)) : '')}${R('Quem pagou', t.payer ? esc(pn(t.payer) || t.payer) : '')}${R('Dedutível no IR', t.dedutivel ? esc(PL_IR[t.dedutivel] || t.dedutivel) : '')}${R('Dívida', debt ? esc(debt.name || '') : '')}
                 ${items}${shr}
@@ -5412,7 +5436,7 @@
             const tx = cardInvoiceTx(card.id, key);
             const paid = tx && tx.status === 'pago';
             const keys = [...new Set(C.entries.filter(e => e.cardId === card.id).map(e => e.invoice))];
-            const used = keys.reduce((s, k) => { const t = cardInvoiceTx(card.id, k); return s + ((t && t.status === 'pago') ? 0 : cardInvoiceTotal(card.id, k)); }, 0);
+            const used = keys.reduce((s, k) => { const t = cardInvoiceTx(card.id, k); return s + ((t && t.status === 'pago') ? 0 : Math.max(0, cardInvoiceTotal(card.id, k) - (t ? finPaid(t) : 0))); }, 0);
             const limit = Number(card.limit) || 0;
             const byCat = {};
             entriesAll.forEach(e => { byCat[e.category] = (byCat[e.category] || 0) + (Number(e.amount) || 0); });
@@ -7797,8 +7821,15 @@
 
         // Efeito de um lançamento (receita / despesa) no total geral ou em uma conta específica
         function finEffect(t, acc) {
-            const v = Number(t.amount) || 0, z = { r: 0, d: 0 };
+            const v = (t.partial && t.status === 'pendente') ? finPaid(t) : (Number(t.amount) || 0), z = { r: 0, d: 0 };
             if (t.status === 'baixado') return z;
+            if (t.partial && (t.pagamentos || []).length && t.type !== 'transferencia') {   // cada pagamento sai da sua própria conta
+                let tot = 0;
+                const hit = (aid, val) => { if (acc ? aid !== acc : !finCounted(aid)) return; tot += val; };
+                t.pagamentos.forEach(p => hit(p.accId !== undefined && p.accId !== null ? p.accId : t.accId, Number(p.valor) || 0));
+                if (t.status !== 'pendente') { const r = finRest(t); if (r > 0) hit(t.accId, r); }
+                return t.type === 'receita' ? { r: tot, d: 0 } : { r: 0, d: tot };
+            }
             if (t.type === 'transferencia') {
                 let out, inn;
                 if (acc) { out = t.accId === acc; inn = t.toAccId === acc; }
@@ -7824,7 +7855,7 @@
         }
         function openCashFlow() {
             const pf = perPrefix('fin'), label = perLabel('fin');
-            const all = appData.financeiro.transactions.filter(t => !t.cardInvoice || true);
+            const all = finExpandPartials(appData.financeiro.transactions);
             const inP = t => !pf || (t.date && t.date.startsWith(pf));
             let ant = 0;
             if (pf) { const start = pf.length === 4 ? pf + '-01-01' : pf.length === 7 ? pf + '-01' : pf; all.forEach(t => { if (t.date && t.date < start && finSt(t) !== 'pendente') { const e = finEffect(t, null); ant += e.r - e.d; } }); }
@@ -7853,10 +7884,71 @@
                 ${rows ? `<div class="max-h-[50vh] overflow-y-auto"><table class="w-full text-xs"><thead class="text-slate-400 text-left"><tr><th class="p-2">Dia</th><th class="p-2 text-right">Entradas</th><th class="p-2 text-right">Saídas</th><th class="p-2 text-right">Saldo</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="text-sm text-slate-400 text-center py-6">Sem movimentos neste período.</p>'}
                 <p class="text-[10px] text-slate-400 mt-2">Considera as contas que entram nos totais; lançamentos "Baixado" ficam de fora. Segue o período escolhido na tela.</p>`);
         }
+        // ---------- PAGAMENTO PARCIAL (vários pagamentos com data e valor para um mesmo título) ----------
+        function finPaid(t) { return (t.pagamentos || []).reduce((s, p) => s + (Number(p.valor) || 0), 0); }
+        function finRest(t) { return Math.max(0, Math.round(((Number(t.amount) || 0) - finPaid(t)) * 100) / 100); }
+        function finPartAccOpts(v) { return '<option value="">— Sem conta —</option>' + contasData().map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${esc(accLabel(a))}</option>`).join(''); }
+        function finPartRowHtml(p) {
+            return `<div class="fin-part-row flex flex-wrap items-center gap-2"><select class="fp-a w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs" title="Conta de onde sai o pagamento">${finPartAccOpts(p.accId || '')}</select><input type="date" value="${esc(p.date || '')}" class="fp-d flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"><input type="number" step="0.01" min="0" value="${esc(p.valor || '')}" placeholder="Valor" class="fp-v w-28 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"><button type="button" onclick="this.parentElement.remove()" class="text-slate-400 hover:text-rose-600 px-1"><i class="fa-solid fa-xmark"></i></button></div>`;
+        }
+        function finPartToggle(on) {
+            const b = document.getElementById('fin-part-box'); if (!b) return;
+            b.classList.toggle('hidden', !on);
+            if (on && !b.querySelector('.fin-part-row')) finPartAddRow();
+        }
+        function finPartAddRow() { const l = document.getElementById('fin-part-rows'); if (l) l.insertAdjacentHTML('beforeend', finPartRowHtml({ date: localDateStr(), valor: '', accId: ((document.getElementById('fin-acc') || {}).value || '').startsWith('hab:') ? '' : ((document.getElementById('fin-acc') || {}).value || '') })); }
+        function finPartRead() {
+            return [...document.querySelectorAll('#fin-part-rows .fin-part-row')].map(r => ({ id: uid(), date: r.querySelector('.fp-d').value, valor: Number(r.querySelector('.fp-v').value) || 0, accId: r.querySelector('.fp-a').value })).filter(p => p.valor > 0);
+        }
+        function finPartSync(t) {   // ajusta o status conforme o total pago
+            const paid = finPaid(t), done = t.type === 'receita' ? 'recebido' : 'pago';
+            if (paid >= (Number(t.amount) || 0) - 0.005 && paid > 0) { t.status = done; const ds = (t.pagamentos || []).map(p => p.date).filter(Boolean).sort(); if (ds.length) t.payDate = ds[ds.length - 1]; }
+            else if (t.status === done) { t.status = 'pendente'; delete t.payDate; }
+        }
+        function openPartPay(id) {
+            const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
+            const paid = finPaid(t), rest = finRest(t), ps = (t.pagamentos || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            const I = 'px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm';
+            showModal('Pagamentos do título', `
+                <p class="text-sm font-bold text-slate-800 dark:text-white break-words">${esc(t.desc || '')}</p>
+                <p class="text-[11px] text-slate-400 mb-3">Vencimento ${fmtBR(t.date)}</p>
+                <div class="grid grid-cols-3 gap-2 mb-3 text-center">
+                    <div class="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-2"><p class="text-[10px] font-bold uppercase text-slate-400">Total</p><p class="text-sm font-bold">R$ ${money(Number(t.amount) || 0)}</p></div>
+                    <div class="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-2"><p class="text-[10px] font-bold uppercase text-emerald-600">Pago</p><p class="text-sm font-bold text-emerald-600">R$ ${money(paid)}</p></div>
+                    <div class="rounded-xl bg-amber-50 dark:bg-amber-950/40 p-2"><p class="text-[10px] font-bold uppercase text-amber-600">Restante</p><p class="text-sm font-bold text-amber-600">R$ ${money(rest)}</p></div>
+                </div>
+                ${ps.length ? `<div class="rounded-xl border border-slate-100 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700 mb-3">${ps.map(p => `<div class="flex items-center justify-between px-3 py-2 text-sm"><span>${p.date ? fmtBR(p.date) : 'Sem data'}</span><span class="text-[11px] text-slate-500 truncate px-2">${esc((accById(p.accId !== undefined ? p.accId : t.accId) ? accLabel(accById(p.accId !== undefined ? p.accId : t.accId)) : 'Sem conta'))}</span><span class="font-semibold">R$ ${money(Number(p.valor) || 0)}</span><button onclick="partDel('${t.id}','${p.id}')" title="Remover pagamento" class="text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button></div>`).join('')}</div>` : '<p class="text-xs text-slate-400 mb-3">Nenhum pagamento registrado ainda.</p>'}
+                ${rest > 0 ? `<div class="flex flex-wrap items-center gap-2"><select id="pp-a" class="${I} w-full" title="Conta de onde sai o pagamento">${finPartAccOpts(ps.length && ps[ps.length - 1].accId !== undefined ? ps[ps.length - 1].accId : (t.accId || ''))}</select><input type="date" id="pp-d" value="${localDateStr()}" class="${I} flex-1"><input type="number" step="0.01" min="0" id="pp-v" value="${rest}" class="${I} w-28"><button onclick="partAdd('${t.id}')" class="bg-teal-600 text-white px-3 py-2 rounded-xl text-sm font-bold">Registrar</button></div>
+                <p class="text-[11px] text-slate-400 mt-2">O restante (R$ ${money(rest)}) continua pendente até ser pago.</p>` : '<p class="text-xs text-emerald-600 font-semibold">Título quitado.</p>'}
+            `);
+        }
+        function partAdd(id) {
+            const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
+            const d = document.getElementById('pp-d').value, v = Number(document.getElementById('pp-v').value) || 0;
+            if (v <= 0) { showToast('Informe o valor pago.', 'warning'); return; }
+            t.partial = true; t.pagamentos = (t.pagamentos || []).concat([{ id: uid(), date: d, accId: document.getElementById('pp-a').value, valor: Math.min(v, Math.max(finRest(t), 0) || v) }]);
+            finPartSync(t); saveAppData(); renderCurrentTabContent(); openPartPay(id);
+        }
+        function partDel(id, pid) {
+            const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
+            t.pagamentos = (t.pagamentos || []).filter(p => p.id !== pid);
+            finPartSync(t); saveAppData(); renderCurrentTabContent(); openPartPay(id);
+        }
+        function finExpandPartials(list) {   // para o fluxo de caixa: cada pagamento vira um movimento na sua data
+            const out = [];
+            list.forEach(t => {
+                if (!t.partial || !(t.pagamentos || []).length) { out.push(t); return; }
+                const done = finSt(t) !== 'pendente' && finSt(t) !== 'parcial';
+                t.pagamentos.forEach(p => out.push(Object.assign({}, t, { accId: p.accId !== undefined ? p.accId : t.accId, amount: p.valor, status: t.type === 'receita' ? 'recebido' : 'pago', date: p.date || t.date, payDate: p.date || t.date, partial: false })));
+                const rest = finRest(t);
+                if (rest > 0) out.push(Object.assign({}, t, { amount: rest, status: done ? (t.type === 'receita' ? 'recebido' : 'pago') : 'pendente', payDate: done ? (t.payDate || t.date) : undefined, partial: false }));
+            });
+            return out;
+        }
         // ---------- Status ----------
-        function finSt(t) { const s = t.status || 'pago'; if (s === 'pendente' || s === 'baixado') return s; return t.type === 'receita' ? 'recebido' : 'pago'; }
-        function finStLabel(t) { const s = finSt(t); return s === 'baixado' ? 'Baixado' : s === 'pendente' ? 'Pendente' : s === 'recebido' ? 'Recebido' : (t.type === 'transferencia' ? 'Efetuada' : 'Pago'); }
-        function finStCls(t) { const s = finSt(t); return s === 'baixado' ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : s === 'pendente' ? 'bg-amber-100 text-amber-700' : s === 'recebido' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'; }
+        function finSt(t) { const s = t.status || 'pago'; if (s === 'pendente' && t.partial && finPaid(t) > 0) return 'parcial'; if (s === 'pendente' || s === 'baixado') return s; return t.type === 'receita' ? 'recebido' : 'pago'; }
+        function finStLabel(t) { const s = finSt(t); return s === 'baixado' ? 'Baixado' : s === 'parcial' ? 'Parcial' : s === 'pendente' ? 'Pendente' : s === 'recebido' ? 'Recebido' : (t.type === 'transferencia' ? 'Efetuada' : 'Pago'); }
+        function finStCls(t) { const s = finSt(t); return s === 'baixado' ? 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400' : s === 'parcial' ? 'bg-orange-100 text-orange-700' : s === 'pendente' ? 'bg-amber-100 text-amber-700' : s === 'recebido' ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'; }
         function finStatusOpts(type, st) {
             const done = type === 'receita' ? ['recebido', 'Recebido'] : ['pago', type === 'transferencia' ? 'Efetuada' : 'Pago'];
             const cur = st === 'pendente' ? 'pendente' : st === 'baixado' ? 'baixado' : 'ok';
@@ -7868,7 +7960,7 @@
             const opt = v => finAccOpts(v, isT);
             return `<div class="fin-who grid grid-cols-2 gap-4">
                 <div><label class="${LBL}" id="fin-acc-lbl">${isT ? 'Conta de origem' : 'Cartão / Conta'}</label><div class="flex gap-2 items-center"><select id="fin-acc" onchange="finHabAccUi()" class="${INP} flex-1 min-w-0">${opt(t.accId || '')}</select>${isNew ? `<label id="fin-share-wrap" title="Pagar com mais de uma conta (pagamento compartilhado)" style="${isT ? 'display:none' : ''}" class="flex items-center gap-1 px-2.5 py-2 rounded-xl border border-violet-200 dark:border-violet-900/50 bg-violet-50 dark:bg-violet-950/20 text-violet-800 dark:text-violet-300 text-sm font-bold cursor-pointer select-none"><input type="checkbox" id="fin-share" onchange="finShareUi()">+</label>` : ''}</div><p id="fin-share-hint" class="hidden text-[11px] text-violet-700 dark:text-violet-300 mt-1">Informe as contas e valores abaixo.</p></div>
-                <div id="fin-to-wrap" class="${isT ? '' : 'hidden'}"><label class="${LBL}">Conta de destino</label><select id="fin-to" class="${INP}">${opt(t.toAccId || '')}</select></div>${habHtml || ''}
+                <div id="fin-to-wrap" class="${isT ? '' : 'hidden'}"><label class="${LBL}">Conta de destino</label><select id="fin-to" onchange="finToChange()" class="${INP}">${finToOpts(t.toAccId || '', isNew)}</select><div id="fin-to-inv-wrap" class="hidden mt-2"><label class="${LBL}">Fatura que será paga (pagamento parcial)</label><select id="fin-to-inv" class="${INP}"></select><p class="text-[10px] text-slate-400 mt-1">O valor entra como pagamento parcial da fatura, saindo da conta de origem, na data do lançamento.</p></div></div>${habHtml || ''}
             </div><p id="fin-acc-note" class="hidden text-[11px] text-amber-700 dark:text-amber-300 -mt-2"></p>${cs.length ? '' : '<p class="text-[11px] text-amber-600 -mt-2">Nenhum cartão cadastrado ainda. Cadastre no menu "Cartão".</p>'}`;
         }
         // conta "Habitacional X" escolhida: movimenta o saldo dessa pessoa na Habitação
@@ -7883,6 +7975,23 @@
                 if (cb) { cb.checked = true; cb.disabled = true; } if (pw) pw.classList.add('hidden');
             } else if (cb) { cb.disabled = false; if (pw) pw.classList.toggle('hidden', !cb.checked); }
         }
+        function finToOpts(v, allowCard) {
+            let h = finAccOpts(v, true);
+            if (allowCard && (appData.cartao.cards || []).length) h += `<optgroup label="Cartão de crédito (paga a fatura)">` + appData.cartao.cards.map(c => `<option value="card:${c.id}" ${v === 'card:' + c.id ? 'selected' : ''}>${esc(c.name || 'Cartão')}${c.number ? ' •••• ' + esc(String(c.number).replace(/\D/g, '').slice(-4)) : ''}</option>`).join('') + `</optgroup>`;
+            return h;
+        }
+        function finInvUnpaidKeys(cardId) {
+            return [...new Set(appData.cartao.entries.filter(e => e.cardId === cardId).map(e => e.invoice))].filter(Boolean).sort().filter(k => { const t = cardInvoiceTx(cardId, k); return !(t && t.status === 'pago'); });
+        }
+        function finToChange() {
+            const v = document.getElementById('fin-to').value, w = document.getElementById('fin-to-inv-wrap'); if (!w) return;
+            const isCard = v.startsWith('card:'); w.classList.toggle('hidden', !isCard);
+            if (!isCard) return;
+            const cid = v.slice(5), card = cardById(cid), ks = finInvUnpaidKeys(cid), d = (document.getElementById('fin-date') || {}).value || localDateStr();
+            const def = card ? cardInvoiceKey(card, d) : '';
+            const pick = ks.includes(def) ? def : (ks[0] || def);
+            document.getElementById('fin-to-inv').innerHTML = (ks.length ? ks : [def]).map(k => { const t = cardInvoiceTx(cid, k), rest = Math.max(0, cardInvoiceTotal(cid, k) - (t ? finPaid(t) : 0)); return `<option value="${k}" ${k === pick ? 'selected' : ''}>${k.slice(5, 7)}/${k.slice(0, 4)} — resta R$ ${money(rest)}</option>`; }).join('');
+        }
         function finAccOpts(v, isT) {
             const cs = contasData();
             let h = `<option value="">— Sem cartão/conta —</option>` + cs.map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${esc(accLabel(a))}</option>`).join('');
@@ -7893,7 +8002,7 @@
             const ty = document.getElementById('fin-type').value;
             const sel = document.getElementById('fin-status');
             sel.innerHTML = finStatusOpts(ty, sel.value === 'pendente' ? 'pendente' : sel.value === 'baixado' ? 'baixado' : 'ok');
-            ['fin-acc', 'fin-to'].forEach(i => { const el = document.getElementById(i); let v = el.value; if (ty !== 'transferencia' && i === 'fin-to') v = ''; el.innerHTML = finAccOpts(v, ty === 'transferencia'); });
+            ['fin-acc', 'fin-to'].forEach(i => { const el = document.getElementById(i); let v = el.value; if (ty !== 'transferencia' && i === 'fin-to') v = ''; if (i === 'fin-to') { el.innerHTML = finToOpts(v, !!document.getElementById('fin-to-inv-wrap') && !document.getElementById('fin-form').dataset.edit); finToChange(); return; } el.innerHTML = finAccOpts(v, ty === 'transferencia'); });
             document.getElementById('fin-to-wrap').classList.toggle('hidden', ty !== 'transferencia');
             const hw = document.getElementById('fin-hab-wrap'); if (hw) hw.classList.toggle('hidden', ty !== 'despesa'); finHabAccUi();
             const dw = document.getElementById('fin-debt-wrap'); if (dw) dw.classList.toggle('hidden', ty !== 'despesa');
@@ -7967,7 +8076,7 @@
             return appData.financeiro.transactions.filter(t => {
                 if (before !== undefined) { if (!(t.date && t.date < before)) return false; }
                 else if (pf && !(t.date && t.date.startsWith(pf))) return false;
-                if (financeFilterStatus !== 'todos' && finSt(t) !== financeFilterStatus) return false;
+                if (financeFilterStatus !== 'todos' && finSt(t) !== financeFilterStatus && !(financeFilterStatus === 'pendente' && finSt(t) === 'parcial')) return false;
                 if (f.acc && t.accId !== f.acc && t.toAccId !== f.acc) return false;
                 if (f.cat && (t.category || '') !== f.cat) return false;
                 if (f.type && t.type !== f.type) return false;
@@ -8401,7 +8510,7 @@
                                     acc: `<td class="p-3.5 text-xs text-slate-500 whitespace-nowrap">${acc}</td>`,
                                     date: `<td class="p-3.5 text-slate-500 whitespace-nowrap" ${t.payDate && t.payDate !== t.date ? `title="Vencimento: ${fmtBR(t.date)}"` : ''}>${fmtBR(t.payDate || t.date)}</td>`,
                                     amount: `<td class="p-3.5 font-bold whitespace-nowrap ${vc}">${sg} R$ ${money(t.amount)}</td>`,
-                                    status: `<td class="p-3.5"><button onclick="toggleFinanceStatus('${t.id}')" title="Clique para alternar entre ${t.type === 'receita' ? 'Recebido' : 'Pago'} e Pendente" class="px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${finStCls(t)}"><i class="fa-solid ${finSt(t) === 'pendente' ? 'fa-clock' : 'fa-circle-check'} mr-1"></i>${finStLabel(t)}</button></td>`,
+                                    status: `<td class="p-3.5"><div class="flex items-center gap-1"><button onclick="${t.partial ? `openPartPay('${t.id}')` : `toggleFinanceStatus('${t.id}')`}" title="${t.partial ? 'Ver e registrar pagamentos' : 'Clique para alternar entre ' + (t.type === 'receita' ? 'Recebido' : 'Pago') + ' e Pendente'}" class="px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${finStCls(t)}"><i class="fa-solid ${finSt(t) === 'pendente' ? 'fa-clock' : finSt(t) === 'parcial' ? 'fa-circle-half-stroke' : 'fa-circle-check'} mr-1"></i>${finStLabel(t)}</button>${t.type !== 'transferencia' && finSt(t) !== 'baixado' ? `<button onclick="openPartPay('${t.id}')" title="Pagamento parcial: registrar/ver pagamentos" class="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-teal-600 text-[10px]"><i class="fa-solid fa-coins"></i></button>` : ''}</div>${t.partial && (t.pagamentos || []).length ? `<p class="text-[10px] text-slate-400 mt-1 whitespace-nowrap">pago R$ ${money(finPaid(t))} · resta R$ ${money(finRest(t))}</p>` : ''}</td>`,
                                     att: `<td class="p-3.5"><button onclick="openAttachmentsModal('${t.id}')" title="Anexos" class="px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap ${nAtt ? 'bg-teal-100 dark:bg-teal-900 text-teal-700 dark:text-teal-300' : 'bg-slate-100 dark:bg-slate-700 text-slate-500'}"><i class="fa-solid fa-paperclip mr-1"></i>${nAtt || 'Anexar'}</button></td>`,
                                     act: `<td class="p-3.5 text-right space-x-1 whitespace-nowrap">
                                         <button onclick="viewFinance('${t.id}')" title="Visualizar" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs hover:text-teal-600"><i class="fa-regular fa-eye"></i></button>
