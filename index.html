@@ -291,7 +291,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 116</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 118</div>
             </div>
         </aside>
 
@@ -1531,6 +1531,7 @@
                                 <span class="px-2.5 py-1 rounded-md text-[11px] font-semibold ${CONS_CLS[c.status] || CONS_CLS.agendado}">${CONS_ST[c.status] || 'Agendado'}</span>
                                 <span class="w-24 text-right text-sm font-bold text-slate-700 dark:text-slate-200">${consValor(c) ? 'R$ ' + money(consValor(c)) : ''}</span>
                                 <div class="flex items-center gap-1">
+                                    <button onclick="openConsModal(null,'${c.id}')" title="Duplicar" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs hover:text-teal-600"><i class="fa-regular fa-copy"></i></button>
                                     <button onclick="consView('${c.id}')" title="Visualizar" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs hover:text-teal-600"><i class="fa-regular fa-eye"></i></button>
                                     <button onclick="openConsModal('${c.id}')" title="Editar" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs"><i class="fa-solid fa-pen"></i></button>
                                     <button onclick="deleteCons('${c.id}')" title="Excluir" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs hover:text-rose-600"><i class="fa-solid fa-trash"></i></button>
@@ -1541,13 +1542,17 @@
                     </div>
                 </div>`;
         }
-        function openConsModal(id = null) {
+        function openConsModal(id = null, dupId = null) {
             let c = { medico: '', especialidade: '', tipo: 'particular', convenio: '', valor: '', status: 'agendado', agendEm: localDateStr(), agendHora: '', data: '', hora: '', obs: '', attachments: [] };
             if (id) c = Object.assign(c, consData().find(x => x.id === id) || {});
+            if (dupId) {   // duplicar: copia os dados, mas começa sem data, histórico e anexos
+                const o = consData().find(x => x.id === dupId) || {};
+                c = Object.assign(c, { medico: o.medico || '', especialidade: o.especialidade || '', tipo: o.tipo || 'particular', convenio: o.convenio || '', valor: o.valor || '', obs: o.obs || '', status: 'agendado', data: '', hora: '' });
+            }
             draftInit(c.attachments);
             const esps = [...new Set(consData().map(x => String(x.especialidade || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
             const meds = [...new Set(consData().map(x => String(x.medico || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-            showModal(id ? 'Editar consulta' : 'Nova consulta', `
+            showModal(id ? 'Editar consulta' : (dupId ? 'Duplicar consulta' : 'Nova consulta'), `
                 <form onsubmit="saveCons(event, '${id || ''}')" class="space-y-3">
                     <p class="text-[11px] text-slate-400">Nenhum campo é obrigatório. Ao informar a data da consulta, ela entra na Agenda com lembrete.</p>
                     <div class="grid grid-cols-2 gap-3">
@@ -1608,7 +1613,7 @@
                 ${c.obs ? `<div class="col-span-2"><p class="text-[10px] font-bold text-slate-400 uppercase">Observações</p><p class="text-sm whitespace-pre-line break-words">${esc(c.obs)}</p></div>` : ''}
                 ${(c.attachments || []).length ? `<div class="col-span-2"><p class="text-[10px] font-bold text-slate-400 uppercase mb-1">Anexos</p>${(c.attachments || []).map(a => `<button type="button" onclick="openStoredFile('${a.id}')" class="block text-left text-sm font-semibold text-teal-700 dark:text-teal-300 truncate"><i class="fa-solid ${fileIcon(a)} mr-1"></i>${esc(a.name)}</button>`).join('')}</div>` : ''}
             </div>
-            <div class="flex gap-2 mt-5"><button onclick="closeModal();openConsModal('${c.id}')" class="flex-1 bg-slate-100 dark:bg-slate-700 py-2.5 rounded-xl font-bold text-sm"><i class="fa-solid fa-pen mr-1"></i>Editar</button><button onclick="closeModal()" class="flex-1 bg-teal-600 text-white py-2.5 rounded-xl font-bold text-sm">Fechar</button></div>`);
+            <div class="flex gap-2 mt-5"><button onclick="closeModal();openConsModal('${c.id}')" class="flex-1 bg-slate-100 dark:bg-slate-700 py-2.5 rounded-xl font-bold text-sm"><i class="fa-solid fa-pen mr-1"></i>Editar</button><button onclick="closeModal();openConsModal(null,'${c.id}')" class="flex-1 bg-slate-100 dark:bg-slate-700 py-2.5 rounded-xl font-bold text-sm"><i class="fa-regular fa-copy mr-1"></i>Duplicar</button><button onclick="closeModal()" class="flex-1 bg-teal-600 text-white py-2.5 rounded-xl font-bold text-sm">Fechar</button></div>`);
         }
 
         // ---------- SAÚDE: DIAGNÓSTICO (exames, evolução e prazo para refazer) ----------
@@ -7892,6 +7897,7 @@
         }
         // ---------- PAGAMENTO PARCIAL (vários pagamentos com data e valor para um mesmo título) ----------
         function finPaid(t) { return (t.pagamentos || []).reduce((s, p) => s + (Number(p.valor) || 0), 0); }
+        function finOpen(t) { const k = finSt(t); return k === 'pendente' || k === 'parcial'; }
         function finRest(t) { return Math.max(0, Math.round(((Number(t.amount) || 0) - finPaid(t)) * 100) / 100); }
         function finPartAccOpts(v) { return '<option value="">— Sem conta —</option>' + contasData().map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${esc(accLabel(a))}</option>`).join(''); }
         function finPartRowHtml(p) {
@@ -8485,7 +8491,7 @@
             list.forEach(t => {
                 const e = finEffect(t, finF.acc);
                 tr += e.r; td += e.d;
-                if (finSt(t) === 'pendente') tp += e.r + e.d;
+                if (finSt(t) === 'pendente') tp += e.r + e.d; else if (finSt(t) === 'parcial') tp += finRest(t);
             });
             const saldo = tr - td;
             // saldo total = saldo do período + sobra/falta de tudo que veio antes do período (mesmos filtros)
@@ -8534,12 +8540,12 @@
                                 return `<tr class="hover:bg-slate-50/50 dark:hover:bg-slate-700/30">${CELL.chk}${finColsList().map(k => CELL[k]).join('')}</tr>`;
                             }).join('')}
                             </tbody></table></div>`;
-            const pendRows = list.filter(t => finSt(t) === 'pendente'), resRows = list.filter(t => finSt(t) !== 'pendente');
+            const pendRows = list.filter(t => finOpen(t)), resRows = list.filter(t => !finOpen(t));
             const secHead = (ic, cor, title, n, extra) => `<h3 class="font-bold text-base ${cor} mb-3 flex items-center gap-2"><i class="fa-solid ${ic}"></i><span>${title}</span><span class="text-xs font-normal text-slate-400">(${n})${extra || ''}</span></h3>`;
             const finBody = list.length === 0 ? `<div class="text-center py-12 text-slate-400"><i class="fa-solid fa-receipt text-4xl mb-2"></i><p class="text-sm">Nenhuma transação encontrada para este filtro.</p></div>`
                 : `<div id="fin-sel-bar">${finSelBar()}</div>` + (pendRows.length === 0 ? finTbl(list, 'all') : `
                     <div class="mb-8 p-3 sm:p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/40">
-                        ${secHead('fa-clock', 'text-amber-700 dark:text-amber-400', 'PENDENTES', pendRows.length, ' · R$ ' + money(pendRows.reduce((s, t) => { const e = finEffect(t, finF.acc); return s + Math.abs(e.r - e.d); }, 0)))}
+                        ${secHead('fa-clock', 'text-amber-700 dark:text-amber-400', 'PENDENTES', pendRows.length, ' · R$ ' + money(pendRows.reduce((s, t) => { if (finSt(t) === 'parcial') return s + finRest(t); const e = finEffect(t, finF.acc); return s + Math.abs(e.r - e.d); }, 0)))}
                         ${finTbl(pendRows, 'pend')}
                     </div>
                     <div>
@@ -8691,11 +8697,11 @@
             finSelSyncAll();
         }
         function finSelSyncAll() {
-            const L = finFiltered(), g = { all: L, pend: L.filter(t => finSt(t) === 'pendente'), res: L.filter(t => finSt(t) !== 'pendente') };
+            const L = finFiltered(), g = { all: L, pend: L.filter(t => finOpen(t)), res: L.filter(t => !finOpen(t)) };
             Object.keys(g).forEach(k => { const el = document.getElementById('fin-sel-all-' + k); if (el) el.checked = g[k].length > 0 && g[k].every(t => finSel.has(t.id)); });
         }
         function finSelGroup(on, grp) {
-            finFiltered().filter(t => grp === 'all' || (grp === 'pend') === (finSt(t) === 'pendente')).forEach(t => { if (on) finSel.add(t.id); else finSel.delete(t.id); });
+            finFiltered().filter(t => grp === 'all' || (grp === 'pend') === finOpen(t)).forEach(t => { if (on) finSel.add(t.id); else finSel.delete(t.id); });
             renderCurrentTabContent();
         }
         function finSelAll(on) { finFiltered().forEach(t => { if (on) finSel.add(t.id); else finSel.delete(t.id); }); renderCurrentTabContent(); }
@@ -8720,7 +8726,7 @@
                 const pfx = perPrefix('ct');
                 const txs = allTx.filter(t => !pfx || (t.date && t.date.startsWith(pfx))).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
                 let rec = 0, des = 0, saldo = 0, prev = 0;
-                allTx.forEach(t => { const e = finEffect(t, a.id); if (finSt(t) === 'pendente') prev += e.r - e.d; else saldo += e.r - e.d; });
+                allTx.forEach(t => { const e = finEffect(t, a.id); if (finSt(t) === 'pendente') prev += e.r - e.d; else { saldo += e.r - e.d; if (finSt(t) === 'parcial') prev += (t.type === 'receita' ? 1 : -1) * finRest(t); } });
                 txs.forEach(t => { const e = finEffect(t, a.id); rec += e.r; des += e.d; });
                 const k = (l, v, c) => `<div class="bg-slate-50 dark:bg-slate-700/40 rounded-2xl p-4"><p class="text-[11px] font-semibold text-slate-400 uppercase">${l}</p><p class="text-xl font-bold ${c} mt-1">R$ ${money(v)}</p></div>`;
                 body = `
@@ -9389,7 +9395,7 @@
         function plRecApplyChange(r) {
             const n = Number(r.newAmount), cat = r.category || (r.tipo === 'assinatura' ? 'Assinatura' : 'Contas fixas');
             appData.financeiro.transactions.forEach(t => {
-                if (t.recId !== r.id || finSt(t) !== 'pendente') return;
+                if (t.recId !== r.id || !finOpen(t)) return;
                 t.amount = plRecAmt(r, (t.date || '').slice(0, 7)).toFixed(2);
                 t.desc = r.name; t.category = cat; t.accId = r.accId || '';
                 if (r.owner) t.owner = r.owner; else delete t.owner;
@@ -9451,8 +9457,8 @@
             const months = []; for (let i = 0; i < n; i++) months.push(ymAdd(cur, i));
             const out = months.map(m => ({ ym: m, ent: 0, sai: 0, items: [] }));
             appData.financeiro.transactions.forEach(t => {
-                if (finSt(t) !== 'pendente' || isHabId(t.accId) || !plVisible(t.owner || '')) return;
-                const e = finEffect(t, null); if (!e.r && !e.d) return;
+                if (!finOpen(t) || isHabId(t.accId) || !plVisible(t.owner || '')) return;
+                const e = finSt(t) === 'parcial' ? (t.type === 'receita' ? { r: finRest(t), d: 0 } : { r: 0, d: finRest(t) }) : finEffect(t, null); if (!e.r && !e.d) return;
                 let m = (t.date || cur).slice(0, 7); if (m < cur) m = cur;
                 const o = out.find(x => x.ym === m); if (!o) return;
                 o.ent += e.r; o.sai += e.d; o.items.push({ desc: t.desc || t.category, val: e.r - e.d, date: t.date, card: !!t.cardInvoice });
@@ -9487,7 +9493,7 @@
             const items = [], cur = plCurYM();
             appData.financeiro.transactions.forEach(t => {
                 if (t.type === 'transferencia' || t.date !== ds || isHabId(t.accId) || t.status === 'baixado' || !plVisible(t.owner || '')) return;
-                items.push({ desc: t.desc || t.category, val: Number(t.amount) || 0, kind: t.type, pend: finSt(t) === 'pendente', card: !!t.cardInvoice, id: t.id });
+                items.push({ desc: t.desc || t.category, val: Number(t.amount) || 0, kind: t.type, pend: finOpen(t), card: !!t.cardInvoice, id: t.id });
             });
             plano().recs.forEach(r => { const m = ds.slice(0, 7), d = plRecDue(r, m); if (d !== ds || plRecMaterialized(r, m) || !plVisible(r.owner || '')) return; items.push({ desc: r.name + ' (recorrente)', val: Number(r.amount) || 0, kind: r.kind === 'receita' ? 'receita' : 'despesa', pend: true, rec: r.id }); });
             plano().goals.forEach(g => { if (g.deadline === ds) items.push({ desc: 'Prazo da meta: ' + g.name, val: 0, kind: 'meta', pend: true }); });
@@ -9639,7 +9645,7 @@
             P.debts.forEach(d => {
                 if (!Array.isArray(d.pagos)) d.pagos = [];
                 const before = d.pagos.length;
-                const okTx = (p, t) => t && t.debtId === d.id && t.type === 'despesa' && finSt(t) !== 'pendente' && Math.abs((Number(t.amount) || 0) - p.amount) < 0.005;
+                const okTx = (p, t) => t && t.debtId === d.id && t.type === 'despesa' && !finOpen(t) && Math.abs((Number(t.amount) || 0) - p.amount) < 0.005;
                 if (d.saldoBase === undefined) {
                     // migração: o que está na tela hoje vale; pagamentos antigos inválidos são desfeitos como antes
                     const valid = [];
@@ -9650,7 +9656,7 @@
                     plDebtSetBase(d);
                 }
                 d.pagos = d.pagos.filter(p => okTx(p, byId[p.txId]));
-                txs.filter(t => t.debtId === d.id && t.type === 'despesa' && finSt(t) !== 'pendente' && !d.pagos.some(p => p.txId === t.id)).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(t => d.pagos.push({ v: 5, txId: t.id, date: t.date, amount: Number(t.amount) || 0 }));
+                txs.filter(t => t.debtId === d.id && t.type === 'despesa' && !finOpen(t) && !d.pagos.some(p => p.txId === t.id)).sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(t => d.pagos.push({ v: 5, txId: t.id, date: t.date, amount: Number(t.amount) || 0 }));
                 const S = plDebtPaidSum(d), novoSaldo = Math.round(Math.max(0, (Number(d.saldoBase) || 0) - S) * 100) / 100;
                 const changed = d.pagos.length !== before || novoSaldo !== d.saldo;
                 d.saldo = novoSaldo;
