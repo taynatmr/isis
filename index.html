@@ -247,6 +247,10 @@
                     <i class="fa-solid fa-dumbbell w-5 text-center text-orange-400 group-hover:scale-110 transition-transform"></i>
                     <span>Exercícios</span>
                 </a>
+                <a href="#" onclick="switchTab('devocional')" id="nav-devocional" class="nav-item flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group hover:bg-side-900/80 text-slate-300 hover:text-white">
+                    <i class="fa-solid fa-book-bible w-5 text-center text-indigo-400 group-hover:scale-110 transition-transform"></i>
+                    <span>Devocional</span>
+                </a>
                 <a href="#" onclick="switchTab('financeiro')" id="nav-financeiro" class="nav-item flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group hover:bg-side-900/80 text-slate-300 hover:text-white">
                     <i class="fa-solid fa-wallet w-5 text-center text-teal-400 group-hover:scale-110 transition-transform"></i>
                     <span>Financeiro</span>
@@ -291,7 +295,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 118</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 120</div>
             </div>
         </aside>
 
@@ -657,6 +661,7 @@
             if (!Array.isArray(appData.saude.treinos)) appData.saude.treinos = [];
             if (!Array.isArray(appData.saude.peso)) appData.saude.peso = [];
             if (!Array.isArray(appData.receitas)) appData.receitas = [];
+            if (!appData.devocional || typeof appData.devocional !== 'object') appData.devocional = { livros: [], feitos: {}, reflexoes: {} };
             if (!Array.isArray(appData.contatos)) appData.contatos = [];
             if (!appData.docsPessoais || typeof appData.docsPessoais !== 'object') appData.docsPessoais = { folders: [], files: [] };
             if (!Array.isArray(appData.docsPessoais.folders)) appData.docsPessoais.folders = [];
@@ -821,7 +826,7 @@
             const h = d.habitacao || {};
             const lists = [d.financeiro && d.financeiro.transactions, d.agenda, d.lembretes, d.contatos, d.hobbies, d.atalhos, d.metas,
                            h.contributions, h.budgets, h.suppliers, h.docFolders, d.saude && d.saude.meds,
-                           d.saude && d.saude.exams, d.saude && d.saude.vacinas, d.saude && d.saude.consultas, d.saude && d.saude.treinos, d.saude && d.saude.peso, d.receitas, d.docsPessoais && d.docsPessoais.folders, d.docsPessoais && d.docsPessoais.files,
+                           d.saude && d.saude.exams, d.saude && d.saude.vacinas, d.saude && d.saude.consultas, d.devocional && d.devocional.livros, d.saude && d.saude.treinos, d.saude && d.saude.peso, d.receitas, d.docsPessoais && d.docsPessoais.folders, d.docsPessoais && d.docsPessoais.files,
                            d.aniversarios, d.notas, d.cartao && d.cartao.cards, d.cartao && d.cartao.entries, h.budgetGroups,
                            d.plano && d.plano.budgets, d.plano && d.plano.recs, d.plano && d.plano.goals, d.plano && d.plano.assets, d.plano && d.plano.invests, d.plano && d.plano.debts];
             let n = lists.reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
@@ -1125,6 +1130,7 @@
                 agenda: 'Agenda',
                 hobbies: 'Hobbies & Projetos',
                 receitas: 'Receitas',
+                devocional: 'Devocional',
                 habitacao: 'Habitação & Construção',
                 configuracoes: 'Configurações',
                 backup: 'Backup & Armazenamento'
@@ -1193,6 +1199,7 @@
                 case 'agenda': renderAgenda(container); break;
                 case 'hobbies': renderHobbies(container); break;
                 case 'receitas': renderReceitas(container); break;
+                case 'devocional': renderDevocional(container); break;
                 case 'habitacao': renderHabitacao(container); break;
                 case 'configuracoes': renderConfiguracoes(container); break;
                 case 'backup': renderBackup(container); break;
@@ -1461,6 +1468,129 @@
 
                 </div>
             `;
+        }
+
+        // ---------- DEVOCIONAL (livros, calendário de leitura e reflexão do dia) ----------
+        let devMonth = '', devSel = '';
+        const DEV_MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+        function devData() {
+            if (!appData.devocional || typeof appData.devocional !== 'object') appData.devocional = {};
+            const d = appData.devocional;
+            if (!Array.isArray(d.livros)) d.livros = [];
+            if (!d.feitos || typeof d.feitos !== 'object') d.feitos = {};
+            if (!d.reflexoes || typeof d.reflexoes !== 'object') d.reflexoes = {};
+            return d;
+        }
+        function devDue(date) { return devData().livros.filter(b => (!b.inicio || b.inicio <= date) && (!b.fim || b.fim >= date)); }
+        function devDone(date, id) { return (devData().feitos[date] || []).includes(id); }
+        function devBookLabel(b) { return esc(b.title || 'Livro sem nome') + ((b.autor || b.edicao) ? ` <span class="font-normal text-[11px] text-slate-400">${esc([b.autor, b.edicao].filter(Boolean).join(' · '))}</span>` : ''); }
+        function devToggle(date, id) {
+            const d = devData(), arr = (d.feitos[date] || []).slice(), i = arr.indexOf(id);
+            if (i >= 0) arr.splice(i, 1); else arr.push(id);
+            if (arr.length) d.feitos[date] = arr; else delete d.feitos[date];
+            saveAppData(); renderCurrentTabContent();
+        }
+        function devNav(delta) {
+            let [y, m] = devMonth.split('-').map(Number); m += delta;
+            if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; }
+            devMonth = y + '-' + String(m).padStart(2, '0'); renderCurrentTabContent();
+        }
+        function devPick(date) { devSel = date; devMonth = date.slice(0, 7); renderCurrentTabContent(); }
+        function devSaveRefl() {
+            const el = document.getElementById('dev-refl'); if (!el) return;
+            const d = devData(), v = el.value;
+            if (v.trim()) d.reflexoes[devSel] = v; else delete d.reflexoes[devSel];
+            saveAppData(); showToast('Reflexão salva.', 'success');
+            renderCurrentTabContent();
+        }
+        function openDevBook(id = null) {
+            const b = id ? devData().livros.find(x => x.id === id) : null;
+            showModal(b ? 'Editar livro' : 'Novo livro', `
+                <form onsubmit="saveDevBook(event,'${id || ''}')" class="space-y-3">
+                    <div><label class="${LBL}">Nome do livro</label><input type="text" id="dv-title" value="${esc(b ? b.title || '' : '')}" placeholder="Ex.: Provérbios" class="${INP}"></div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="${LBL}">Autor</label><input type="text" id="dv-autor" value="${esc(b ? b.autor || '' : '')}" class="${INP}"></div>
+                        <div><label class="${LBL}">Edição</label><input type="text" id="dv-ed" value="${esc(b ? b.edicao || '' : '')}" placeholder="Ex.: 2ª ed., NVI" class="${INP}"></div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="${LBL}">Início</label><input type="date" id="dv-ini" value="${esc(b ? b.inicio || '' : localDateStr())}" class="${INP}"></div>
+                        <div><label class="${LBL}">Fim</label><input type="date" id="dv-fim" value="${esc(b ? b.fim || '' : '')}" class="${INP}"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Nenhum campo é obrigatório. O livro aparece como "livro do dia" entre o início e o fim; sem fim, continua valendo.</p>
+                    <button type="submit" class="w-full bg-teal-600 text-white py-3 rounded-xl font-bold text-sm shadow">Salvar</button>
+                </form>`);
+        }
+        function saveDevBook(e, id) {
+            e.preventDefault();
+            const o = { title: document.getElementById('dv-title').value.trim(), autor: document.getElementById('dv-autor').value.trim(), edicao: document.getElementById('dv-ed').value.trim(), inicio: document.getElementById('dv-ini').value, fim: document.getElementById('dv-fim').value };
+            if (o.inicio && o.fim && o.fim < o.inicio) { showToast('O fim não pode ser antes do início.', 'warning'); return; }
+            const d = devData();
+            if (id) Object.assign(d.livros.find(x => x.id === id) || {}, o); else d.livros.push(Object.assign({ id: uid() }, o));
+            saveAppData(); closeModal(); renderCurrentTabContent();
+        }
+        function deleteDevBook(id) {
+            if (!confirm('Excluir este livro? Os dias já marcados deixam de contar para ele.')) return;
+            const d = devData();
+            d.livros = d.livros.filter(x => x.id !== id);
+            Object.keys(d.feitos).forEach(k => { d.feitos[k] = d.feitos[k].filter(x => x !== id); if (!d.feitos[k].length) delete d.feitos[k]; });
+            saveAppData(); renderCurrentTabContent();
+        }
+        function renderDevocional(container) {
+            const d = devData(), today = localDateStr();
+            if (!devSel) devSel = today;
+            if (!devMonth) devMonth = devSel.slice(0, 7);
+            const [y, m] = devMonth.split('-').map(Number), first = new Date(y, m - 1, 1).getDay(), nd = new Date(y, m, 0).getDate();
+            let cells = '';
+            for (let i = 0; i < first; i++) cells += '<div></div>';
+            for (let day = 1; day <= nd; day++) {
+                const ds = y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0'), due = devDue(ds), n = due.filter(b => devDone(ds, b.id)).length;
+                let cls = 'bg-slate-50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700';
+                if (due.length && n === due.length) cls = 'bg-emerald-500 text-white font-bold';
+                else if (n > 0) cls = 'bg-amber-200 dark:bg-amber-700/60 text-amber-900 dark:text-amber-100 font-bold';
+                const ring = ds === devSel ? 'ring-2 ring-teal-600' : (ds === today ? 'ring-2 ring-slate-400' : '');
+                cells += `<button onclick="devPick('${ds}')" class="relative aspect-square rounded-xl text-sm ${cls} ${ring}">${day}${d.reflexoes[ds] ? '<span class="absolute bottom-1 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-500"></span>' : ''}</button>`;
+            }
+            const dueSel = devDue(devSel);
+            container.innerHTML = `
+                <div class="space-y-6 max-w-4xl mx-auto">
+                    <div class="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2"><i class="fa-solid fa-book-bible text-indigo-500"></i>Devocional</h2>
+                            <div class="flex items-center gap-2">
+                                <button onclick="devNav(-1)" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+                                <span class="text-sm font-bold w-36 text-center">${DEV_MESES[m - 1]} ${y}</span>
+                                <button onclick="devNav(1)" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-700"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-bold uppercase text-slate-400 mb-1.5">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => `<div>${x}</div>`).join('')}</div>
+                        <div class="grid grid-cols-7 gap-1.5">${cells}</div>
+                        <div class="flex flex-wrap gap-4 mt-3 text-[11px] text-slate-500">
+                            <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500"></span> Todos os livros do dia</span>
+                            <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-200"></span> Só alguns</span>
+                            <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-100 border border-slate-200"></span> Nenhum</span>
+                            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-indigo-500"></span> Tem reflexão</span>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700">
+                        <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                            <h3 class="font-bold text-slate-800 dark:text-white">Livros de ${fmtBR(devSel)}${devSel === today ? ' <span class="text-xs font-normal text-teal-600">(hoje)</span>' : ''}</h3>
+                            <button onclick="openDevBook()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow"><i class="fa-solid fa-plus mr-1"></i>Cadastrar livro</button>
+                        </div>
+                        ${dueSel.length ? `<div class="space-y-2">${dueSel.map(b => { const ok = devDone(devSel, b.id); return `<label class="flex items-center gap-3 px-3 py-2.5 rounded-xl border ${ok ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-700'} cursor-pointer"><input type="checkbox" ${ok ? 'checked' : ''} onchange="devToggle('${devSel}','${b.id}')" class="w-4 h-4"><span class="flex-1 text-sm font-semibold ${ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-800 dark:text-white'}">${devBookLabel(b)}</span><span class="text-[11px] text-slate-400">${b.inicio ? fmtBR(b.inicio) : ''}${b.fim ? ' → ' + fmtBR(b.fim) : ''}</span></label>`; }).join('')}</div>` : '<p class="text-sm text-slate-400">Nenhum livro previsto para este dia.</p>'}
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700">
+                        <h3 class="font-bold text-slate-800 dark:text-white mb-2">Reflexão de ${fmtBR(devSel)}</h3>
+                        <textarea id="dev-refl" rows="6" placeholder="Escreva suas anotações e reflexões do dia..." class="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm">${esc(d.reflexoes[devSel] || '')}</textarea>
+                        <div class="flex justify-end mt-2"><button onclick="devSaveRefl()" class="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow">Salvar reflexão</button></div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 dark:border-slate-700">
+                        <h3 class="font-bold text-slate-800 dark:text-white mb-3">Meus livros</h3>
+                        ${d.livros.length ? `<div class="divide-y divide-slate-100 dark:divide-slate-700">${d.livros.slice().sort((a, b) => (a.inicio || '').localeCompare(b.inicio || '')).map(b => `<div class="flex items-center gap-3 py-2.5"><div class="flex-1 min-w-0"><p class="text-sm font-semibold text-slate-800 dark:text-white truncate">${esc(b.title || 'Livro sem nome')}</p><p class="text-[11px] text-slate-400">${esc([b.autor, b.edicao].filter(Boolean).join(' · '))}${(b.autor || b.edicao) ? ' — ' : ''}${b.inicio ? fmtBR(b.inicio) : 'sem início'} → ${b.fim ? fmtBR(b.fim) : 'sem fim'}</p></div><button onclick="openDevBook('${b.id}')" title="Editar" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs"><i class="fa-solid fa-pen"></i></button><button onclick="deleteDevBook('${b.id}')" title="Excluir" class="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs hover:text-rose-600"><i class="fa-solid fa-trash"></i></button></div>`).join('')}</div>` : '<p class="text-sm text-slate-400">Nenhum livro cadastrado ainda.</p>'}
+                    </div>
+                </div>`;
         }
 
         // ---------- SAÚDE: CONSULTAS ----------
