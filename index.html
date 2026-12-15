@@ -291,7 +291,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 115</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 116</div>
             </div>
         </aside>
 
@@ -5482,6 +5482,7 @@
                     <div class="bg-white dark:bg-slate-800 p-3 sm:p-5 rounded-xl sm:rounded-2xl shadow-sm min-w-0 border border-slate-100 dark:border-slate-700">
                         <p class="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase truncate">Valor da fatura</p>
                         <h3 class="text-base sm:text-2xl font-bold truncate text-rose-600 mt-0.5 sm:mt-1">R$ ${money(total)}</h3>
+                        ${tx && finPaid(tx) > 0 ? `<p class="text-[10px] sm:text-xs text-emerald-600 font-semibold mt-0.5 truncate">− pago R$ ${money(finPaid(tx))}</p><p class="text-xs sm:text-sm font-bold ${paid ? 'text-emerald-600' : 'text-slate-800 dark:text-white'} truncate">${paid ? 'Quitada' : 'A pagar: R$ ' + money(finRest(tx))}</p>` : ''}
                         ${paid ? `<span class="mt-1 sm:mt-2 inline-block px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg text-[10px] sm:text-xs font-bold bg-emerald-100 text-emerald-700" title="O pagamento é definido em Financeiro"><i class="fa-solid fa-circle-check mr-1"></i>Fatura paga</span>` : `<button onclick="toggleInvoiceClosed('${card.id}','${key}')" title="${cardInvClosed(card.id, key) ? 'Fatura fechada: nenhum lançamento novo entra nela. Clique para reabrir.' : 'Fechar a fatura: nenhum lançamento novo entrará nela. O pagamento é definido em Financeiro.'}" class="mt-1 sm:mt-2 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg text-[10px] sm:text-xs font-bold ${cardInvClosed(card.id, key) ? 'bg-slate-200 dark:bg-slate-600 text-slate-700 dark:text-slate-100' : 'bg-amber-100 text-amber-700'}"><i class="fa-solid ${cardInvClosed(card.id, key) ? 'fa-lock' : 'fa-lock-open'} mr-1"></i>${cardInvClosed(card.id, key) ? 'Fatura fechada (reabrir)' : 'Fechar fatura'}</button>`}
                         <p class="text-[10px] text-slate-400 mt-1">Pagamento: definido em Financeiro</p>
                     </div>
@@ -5502,6 +5503,11 @@
                     </div>
                 </div>
 
+                ${tx && (tx.pagamentos || []).length ? `<div class="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-emerald-100 dark:border-emerald-900/40">
+                    <h3 class="font-bold text-base text-slate-800 dark:text-white mb-3 flex items-center space-x-2"><i class="fa-solid fa-money-bill-transfer text-emerald-500"></i><span>Pagamentos de fatura</span></h3>
+                    <div class="divide-y divide-slate-100 dark:divide-slate-700 text-sm">${(tx.pagamentos || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(p => { const a = accById(p.accId); return `<div class="flex items-center gap-3 py-2"><span class="w-24 text-slate-500 shrink-0">${p.date ? fmtBR(p.date) : '—'}</span><span class="flex-1 min-w-0"><span class="font-semibold text-emerald-700 dark:text-emerald-400">PAGAMENTO DE FATURA</span>${a ? `<span class="block text-[11px] text-slate-400 truncate">${esc(accLabel(a))}</span>` : ''}</span><span class="font-bold text-emerald-600 whitespace-nowrap">− R$ ${money(Number(p.valor) || 0)}</span><button onclick="cardPayDel('${tx.id}','${p.id}')" title="Remover pagamento" class="text-slate-400 hover:text-rose-600"><i class="fa-solid fa-trash"></i></button></div>`; }).join('')}</div>
+                    <div class="flex justify-between items-center mt-3 pt-3 border-t border-slate-100 dark:border-slate-700 text-sm"><span class="font-semibold text-slate-500">Valor final a pagar</span><span class="font-bold text-lg ${finRest(tx) > 0 ? 'text-rose-600' : 'text-emerald-600'}">R$ ${money(finRest(tx))}</span></div>
+                </div>` : ''}
                 <div class="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
                     <h3 class="font-bold text-lg text-slate-800 dark:text-white mb-1 flex items-center space-x-2"><i class="fa-solid fa-receipt text-teal-500"></i><span>${pm === 'fatura' ? 'Lançamentos da fatura' : pm === 'datas' ? 'Lançamentos do período' : 'Todos os lançamentos do cartão'}</span></h3>
                     <p class="text-[11px] text-slate-400 mb-3">Em Finanças aparece apenas "Cartão de Crédito" com o valor final desta fatura.</p>
@@ -7928,6 +7934,12 @@
             if (v <= 0) { showToast('Informe o valor pago.', 'warning'); return; }
             t.partial = true; t.pagamentos = (t.pagamentos || []).concat([{ id: uid(), date: d, accId: document.getElementById('pp-a').value, valor: Math.min(v, Math.max(finRest(t), 0) || v) }]);
             finPartSync(t); saveAppData(); renderCurrentTabContent(); openPartPay(id);
+        }
+        function cardPayDel(id, pid) {
+            const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
+            if (!confirm('Remover este pagamento da fatura?')) return;
+            t.pagamentos = (t.pagamentos || []).filter(p => p.id !== pid);
+            finPartSync(t); saveAppData(); renderCurrentTabContent();
         }
         function partDel(id, pid) {
             const t = appData.financeiro.transactions.find(x => x.id === id); if (!t) return;
