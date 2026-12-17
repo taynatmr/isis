@@ -295,7 +295,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 122</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 123</div>
             </div>
         </aside>
 
@@ -3716,6 +3716,10 @@
                                 <button onclick="openHabitacaoContribModal()" class="bg-amber-500 hover:bg-amber-600 text-teal-950 font-bold px-3 py-1.5 rounded-xl shadow flex items-center space-x-1.5 text-xs">
                                     <i class="fa-solid fa-plus"></i>
                                     <span>Inserir Valor</span>
+                                </button>
+                                <button onclick="exportObraXlsx()" title="Baixar as movimentações exibidas (ou as selecionadas) em Excel" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-xl shadow flex items-center space-x-1.5 text-xs">
+                                    <i class="fa-solid fa-file-excel"></i>
+                                    <span>Excel</span>
                                 </button>
                                 <button onclick="obraHidePend=!obraHidePend;if(obraHidePend)obraHideOther=false;obraHideSave();renderCurrentTabContent()" title="Ocultar as movimentações pendentes (previsão)" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${obraHidePend ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}"><i class="fa-solid ${obraHidePend ? 'fa-eye-slash' : 'fa-eye'} mr-1"></i>${obraHidePend ? 'Pendentes ocultos' : 'Ocultar pendentes'}</button>
                                 <button onclick="obraHideOther=!obraHideOther;if(obraHideOther)obraHidePend=false;obraHideSave();renderCurrentTabContent()" title="Ocultar aportes e retiradas (mostrar só pendentes)" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${obraHideOther ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}"><i class="fa-solid ${obraHideOther ? 'fa-eye-slash' : 'fa-eye'} mr-1"></i>${obraHideOther ? 'Demais ocultos' : 'Ocultar demais'}</button>
@@ -10237,6 +10241,20 @@
             saveAppData(); renderCurrentTabContent();
         }
 
+        function exportObraXlsx() {
+            if (typeof XLSX === 'undefined') { showToast('Biblioteca de planilhas não carregou (verifique a internet).', 'error'); return; }
+            const H = appData.habitacao, ids = obraSel.size ? [...obraSel] : obraVisible;
+            const list = ids.map(id => H.contributions.find(c => c.id === id)).filter(Boolean);
+            if (!list.length) { showToast('Não há movimentações para exportar.', 'warning'); return; }
+            const rows = list.map(c => { const p = H.people.find(x => x.id === c.personId); return [p ? p.name : (c.type === 'pendente' ? '—' : 'Desconhecido'), habLab(c), c.desc || '', c.date ? fmtBR(c.date) : '', Number(c.amount) || 0]; });
+            const sum = t => list.filter(c => c.type === t).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+            const data = [['Pessoa', 'Status', 'Descrição', 'Data', 'Valor (R$)'], ...rows, [], ['', '', '', 'Aportes', sum('aporte')], ['', '', '', 'Retiradas', sum('retirada')], ['', '', '', 'Pendentes', sum('pendente')]];
+            const ws = XLSX.utils.aoa_to_sheet(data); ws['!cols'] = [{ wch: 18 }, { wch: 16 }, { wch: 44 }, { wch: 12 }, { wch: 14 }];
+            for (let r = 1; r <= data.length; r++) { const cell = ws['E' + r]; if (cell && typeof cell.v === 'number') cell.z = '#,##0.00'; }
+            const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Fundo de Obra');
+            XLSX.writeFile(wb, 'Fundo_de_Obra_' + localDateStr() + '.xlsx');
+            showToast(list.length + ' movimentação(ões) exportada(s).', 'success');
+        }
         function openCasaView() { habCasaOpen = true; renderCurrentTabContent(); window.scrollTo(0, 0); }
         function closeCasaView() { habCasaOpen = false; renderCurrentTabContent(); }
         function casaSet(k, v) { if (k === 'view') { casaView = v; try { localStorage.setItem('isis_casa_view', v); } catch (e) {} } else if (k === 'q') casaQ = v; else if (k === 'st') casaSt = v; else if (k === 'comp') casaComp = v; renderCurrentTabContent(); }
