@@ -295,7 +295,7 @@
                     <button onclick="triggerManualSave()" class="hover:text-white underline">Salvar</button>
                 </div>
                 <div class="text-[10px] text-teal-400/70 truncate" id="current-folder-label">Armazenamento Local Ativo</div>
-                <div class="text-[10px] text-teal-400/50 mt-1">Versão 123</div>
+                <div class="text-[10px] text-teal-400/50 mt-1">Versão 125</div>
             </div>
         </aside>
 
@@ -4182,8 +4182,9 @@
                             <option value="todos" ${budgetFilterStatus === 'todos' ? 'selected' : ''}>Todos os Status</option>
                             ${BUDGET_STATUSES.map(statusOpt).join('')}
                         </select>
-                        <button onclick="toggleBudgetSelectMode()" class="px-3 py-1.5 rounded-xl text-xs font-bold shadow flex items-center space-x-1 ${budgetSelectMode ? 'bg-slate-700 text-white' : 'bg-teal-600 hover:bg-teal-700 text-white'}">
-                            <i class="fa-solid fa-layer-group"></i><span>${budgetSelectMode ? 'Cancelar seleção' : 'Criar grupo'}</span>
+                        <button onclick="toggleBudgetSelectMode('soma')" class="px-3 py-1.5 rounded-xl text-xs font-bold shadow flex items-center space-x-1 ${budgetSelectMode === 'soma' ? 'bg-slate-700 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}"><i class="fa-solid fa-calculator"></i><span>${budgetSelectMode === 'soma' ? 'Cancelar soma' : 'Somar'}</span></button>
+                        <button onclick="toggleBudgetSelectMode('grupo')" class="px-3 py-1.5 rounded-xl text-xs font-bold shadow flex items-center space-x-1 ${budgetSelectMode === 'grupo' ? 'bg-slate-700 text-white' : 'bg-teal-600 hover:bg-teal-700 text-white'}">
+                            <i class="fa-solid fa-layer-group"></i><span>${budgetSelectMode === 'grupo' ? 'Cancelar seleção' : 'Criar grupo'}</span>
                         </button>
                         <button onclick="openBudgetModal()" class="bg-amber-500 hover:bg-amber-600 text-teal-950 px-3 py-1.5 rounded-xl text-xs font-bold shadow flex items-center space-x-1">
                             <i class="fa-solid fa-plus"></i><span>Incluir Orçamento</span>
@@ -4192,8 +4193,8 @@
                 </div>
                 ${budgetSelectMode ? `
                 <div class="mb-4 p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <span class="text-teal-800 dark:text-teal-200"><i class="fa-solid fa-circle-info mr-1"></i>Marque os orçamentos que fazem parte do mesmo fornecedor/documento (mínimo 2). <b id="bud-sel-count">${budgetSelected.length}</b> selecionado(s).</span>
-                    <button id="bud-group-btn" onclick="openGroupModal()" ${budgetSelected.length < 2 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold disabled:opacity-40 disabled:cursor-not-allowed">Agrupar selecionados</button>
+                    <span class="text-teal-800 dark:text-teal-200"><i class="fa-solid fa-circle-info mr-1"></i>${budgetSelectMode === 'soma' ? 'Marque os orçamentos para somar (usa o valor pago; se não houver, o valor total).' : 'Marque os orçamentos que fazem parte do mesmo fornecedor/documento (mínimo 2).'} <b id="bud-sel-count">${budgetSelected.length}</b> selecionado(s) · Soma: <b id="bud-sel-sum" class="text-teal-700 dark:text-teal-300">R$ ${money(budSelSum())}</b></span>
+                    ${budgetSelectMode === 'grupo' ? `<button id="bud-group-btn" onclick="openGroupModal()" ${budgetSelected.length < 2 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold disabled:opacity-40 disabled:cursor-not-allowed">Agrupar selecionados</button>` : ''}
                 </div>` : ''}
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px] mb-3"><span class="text-slate-400 uppercase font-semibold mr-1">Ordenar:</span>${[['pag', 'Ordem de pagamento'], ['date', 'Data'], ['title', 'Nome'], ['amount', 'Valor']].map(([k, l]) => `<button onclick="budSortBy('${k}')" class="px-2.5 py-1 rounded-lg font-bold ${budSort.k === k ? 'bg-amber-500 text-teal-950' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${l}${budSort.k === k ? ` <i class="fa-solid fa-arrow-${budSort.dir > 0 ? 'up' : 'down'} text-[9px]"></i>` : ''}</button>`).join('')}</div>
                 <div class="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500 mb-4">
@@ -4207,12 +4208,15 @@
 
         // --- ORÇAMENTOS: MODAL ---
         function toggleBudgetGroup(id) { budgetGroupOpen[id] = budgetGroupOpen[id] !== true; renderCurrentTabContent(); }
-        function toggleBudgetSelectMode() { budgetSelectMode = !budgetSelectMode; budgetSelected = []; renderCurrentTabContent(); }
+        function toggleBudgetSelectMode(mode) { mode = mode || 'grupo'; budgetSelectMode = (budgetSelectMode === mode) ? false : mode; budgetSelected = []; renderCurrentTabContent(); }
+        function budSelVal(b) { const p = b.paidAmount; return (p !== '' && p != null && Number(p) > 0) ? Number(p) : (Number(b.amount) || 0); }
+        function budSelSum() { return (appData.habitacao.budgets || []).filter(b => budgetSelected.includes(b.id)).reduce((a, b) => a + budSelVal(b), 0); }
         function toggleBudgetSel(id) {
             const i = budgetSelected.indexOf(id);
             if (i >= 0) budgetSelected.splice(i, 1); else budgetSelected.push(id);
             const c = document.getElementById('bud-sel-count'); if (c) c.textContent = budgetSelected.length;
             const btn = document.getElementById('bud-group-btn'); if (btn) btn.disabled = budgetSelected.length < 2;
+            const sm = document.getElementById('bud-sel-sum'); if (sm) sm.textContent = 'R$ ' + money(budSelSum());
         }
         function openBudgetModal(id = null) {
             let b = { title: '', supplier: '', brand: '', unitPrice: '', qty: '', amount: '', paidAmount: '', date: localDateStr(), status: 'Pendente', paidDate: '', obs: '', groupId: '', fileName: '', fileData: '' };
@@ -6391,6 +6395,43 @@
                 img.src = url;
             });
         }
+        function bdAgeNow(ds) {
+            const [y, m, d] = (ds || '').split('-').map(Number); if (!y || y <= 1900) return null;
+            const t = new Date(); let a = t.getFullYear() - y; if (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d)) a--; return a >= 0 ? a : null;
+        }
+        function bdAgeShow() { const a = bdAgeNow(document.getElementById('bd-date').value), el = document.getElementById('bd-age'); if (el) el.textContent = a === null ? '' : 'Idade: ' + a + ' ano' + (a === 1 ? '' : 's'); }
+        // ---- recorte da foto ----
+        const BDC = { img: null, zoom: 1, ox: 0, oy: 0, drag: null };
+        function bdCropBase() { const im = BDC.img, v = 220; return Math.max(v / im.width, v / im.height) * BDC.zoom; }
+        function bdCropClamp() { const im = BDC.img, sc = bdCropBase(), v = 220; BDC.ox = Math.min(0, Math.max(v - im.width * sc, BDC.ox)); BDC.oy = Math.min(0, Math.max(v - im.height * sc, BDC.oy)); }
+        function bdCropDraw() {
+            const cv = document.getElementById('bd-crop-cv'); if (!cv || !BDC.img) return; bdCropClamp();
+            const x = cv.getContext('2d'), sc = bdCropBase(); x.clearRect(0, 0, 220, 220); x.drawImage(BDC.img, BDC.ox, BDC.oy, BDC.img.width * sc, BDC.img.height * sc);
+        }
+        function bdCropStart(inp) {
+            const f = inp.files[0], box = document.getElementById('bd-crop'); BDC.img = null;
+            if (!f) { box.classList.add('hidden'); return; }
+            const im = new Image(), url = URL.createObjectURL(f);
+            im.onload = () => {
+                URL.revokeObjectURL(url); BDC.img = im; BDC.zoom = 1; document.getElementById('bd-crop-zoom').value = 100;
+                const sc = bdCropBase(); BDC.ox = (220 - im.width * sc) / 2; BDC.oy = (220 - im.height * sc) / 2;
+                box.classList.remove('hidden'); bdCropDraw();
+                const cv = document.getElementById('bd-crop-cv');
+                cv.onpointerdown = e => { BDC.drag = { x: e.clientX, y: e.clientY, ox: BDC.ox, oy: BDC.oy }; cv.setPointerCapture(e.pointerId); };
+                cv.onpointermove = e => { if (!BDC.drag) return; BDC.ox = BDC.drag.ox + e.clientX - BDC.drag.x; BDC.oy = BDC.drag.oy + e.clientY - BDC.drag.y; bdCropDraw(); };
+                cv.onpointerup = cv.onpointercancel = () => { BDC.drag = null; };
+            };
+            im.onerror = () => { URL.revokeObjectURL(url); box.classList.add('hidden'); showToast('Não foi possível ler a imagem.', 'error'); };
+            im.src = url;
+        }
+        function bdCropZoom(v) {
+            if (!BDC.img) return; const old = bdCropBase(), cx = (110 - BDC.ox) / old, cy = (110 - BDC.oy) / old;
+            BDC.zoom = Number(v) / 100; const sc = bdCropBase(); BDC.ox = 110 - cx * sc; BDC.oy = 110 - cy * sc; bdCropDraw();
+        }
+        function bdCropOut() {
+            const o = document.createElement('canvas'); o.width = o.height = 240; const x = o.getContext('2d'), sc = bdCropBase() * 240 / 220;
+            x.drawImage(BDC.img, BDC.ox * 240 / 220, BDC.oy * 240 / 220, BDC.img.width * sc, BDC.img.height * sc); return o.toDataURL('image/jpeg', 0.85);
+        }
         function openBirthdayMenu(id) {
             const b = appData.aniversarios.find(x => x.id === id); if (!b) return;
             showModal(esc(b.name), `
@@ -6412,22 +6453,29 @@
                     <h4 class="text-xl font-bold text-slate-800 dark:text-white mt-2">${esc(b.name)}</h4>
                     ${b.relation ? `<span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-700">${esc(b.relation)}</span>` : ''}
                     <p class="text-sm text-slate-600 dark:text-slate-300 mt-2"><i class="fa-regular fa-calendar mr-1"></i>${d} de ${MESES_PT[m - 1]}${y > 1900 ? ' de ' + y : ''}</p>
+                    ${bdAgeNow(b.date) !== null ? `<p class="text-sm text-slate-600 dark:text-slate-300">Idade: <b>${bdAgeNow(b.date)} ano${bdAgeNow(b.date) === 1 ? '' : 's'}</b></p>` : ''}
                     <p class="text-sm font-semibold text-teal-600">${nx.days === 0 ? 'Faz aniversário hoje! 🎉' : `Faltam ${nx.days} dia(s)`}${age ? ` — completa ${age} anos` : ''}</p>
                 </div>`);
         }
         function openBirthdayModal(id = null) {
             const b = id ? appData.aniversarios.find(x => x.id === id) : { name: '', date: '', relation: '', photo: '' };
+            BDC.img = null;
             showModal(id ? 'Editar aniversariante' : 'Novo aniversariante', `
                 <form onsubmit="saveBirthday(event, '${id || ''}')" class="space-y-4">
                     <div><label class="${LBL}">Nome</label><input id="bd-name" required value="${esc(b.name)}" class="${INP}"></div>
                     <div class="grid grid-cols-2 gap-4">
-                        <div><label class="${LBL}">Data de nascimento</label><input type="date" id="bd-date" required value="${b.date}" class="${INP}"></div>
+                        <div><label class="${LBL}">Data de nascimento</label><input type="date" id="bd-date" required value="${b.date}" oninput="bdAgeShow()" class="${INP}"><p id="bd-age" class="text-xs font-semibold text-teal-600 mt-1">${bdAgeNow(b.date) !== null ? 'Idade: ' + bdAgeNow(b.date) + ' ano' + (bdAgeNow(b.date) === 1 ? '' : 's') : ''}</p></div>
                         <div><label class="${LBL}">Vínculo</label><input id="bd-rel" list="bd-rel-list" value="${esc(b.relation)}" placeholder="Ex: Amigo, Família" class="${INP}">
                             <datalist id="bd-rel-list"><option value="Família"><option value="Amigo(a)"><option value="Trabalho"><option value="Namoro/Cônjuge"><option value="Vizinho(a)"><option value="Outro"></datalist></div>
                     </div>
                     <div>
                         <label class="${LBL}">Foto (opcional)</label>
-                        <div class="flex items-center gap-3">${b.photo ? bdAvatar(b, 'lg') : ''}<input type="file" id="bd-photo" accept="image/*" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"></div>
+                        <div class="flex items-center gap-3">${b.photo ? bdAvatar(b, 'lg') : ''}<input type="file" id="bd-photo" accept="image/*" onchange="bdCropStart(this)" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"></div>
+                        <div id="bd-crop" class="hidden mt-3 text-center">
+                            <p class="text-[11px] text-slate-500 mb-2">Arraste para enquadrar e use o controle para ampliar. O círculo é o que aparece.</p>
+                            <div class="relative mx-auto" style="width:220px;height:220px"><canvas id="bd-crop-cv" width="220" height="220" class="rounded-xl bg-slate-200 touch-none cursor-move" style="width:220px;height:220px"></canvas><div class="absolute inset-0 rounded-full pointer-events-none" style="box-shadow:0 0 0 400px rgba(0,0,0,.45);border:2px solid #fbbf24"></div></div>
+                            <input type="range" id="bd-crop-zoom" min="100" max="400" value="100" oninput="bdCropZoom(this.value)" class="w-56 mt-3 accent-amber-500">
+                        </div>
                         ${b.photo ? `<label class="flex items-center gap-1.5 text-xs text-rose-600 mt-2"><input type="checkbox" id="bd-rmphoto"> Remover foto atual</label>` : ''}
                     </div>
                     <div class="flex gap-2">
@@ -6444,7 +6492,7 @@
             let photo = existing ? existing.photo || '' : '';
             if (g('bd-rmphoto') && g('bd-rmphoto').checked) photo = '';
             const f = g('bd-photo').files[0];
-            if (f) { try { photo = await fileToThumb(f); } catch (err) { showToast('Não foi possível ler a imagem.', 'error'); return; } }
+            if (f) { try { photo = BDC.img ? bdCropOut() : await fileToThumb(f); } catch (err) { showToast('Não foi possível ler a imagem.', 'error'); return; } }
             data.photo = photo;
             if (existing) Object.assign(existing, data); else appData.aniversarios.push(Object.assign({ id: uid() }, data));
             saveAppData(); closeModal(); renderCurrentTabContent(); showToast('Aniversariante salvo!', 'success');
@@ -8776,18 +8824,19 @@
         }
         // ---------- Soma dos lançamentos selecionados ----------
         function finSelBar() {
-            let n = 0, r = 0, d = 0;
-            finFiltered().forEach(t => { if (!finSel.has(t.id)) return; n++; const v = Number(t.amount) || 0;
+            let n = 0, r = 0, d = 0, r2 = 0, d2 = 0;
+            finFiltered().forEach(t => { if (!finSel.has(t.id)) return; n++; const v = Number(t.amount) || 0, vo = (finSt(t) === 'parcial') ? finRest(t) : v;
                 // soma pelo TIPO (receita soma, despesa subtrai), qualquer conta ou categoria; só transferências dependem da conta
                 if (t.status === 'baixado') return;
-                if (t.type === 'receita') r += v; else if (t.type === 'despesa') d += v; else { const e = finEffect(t, finF.acc); r += e.r; d += e.d; } });
+                if (t.type === 'receita') { r += v; r2 += vo; } else if (t.type === 'despesa') { d += v; d2 += vo; } else { const e = finEffect(t, finF.acc); r += e.r; d += e.d; r2 += e.r; d2 += e.d; } });
             if (!n) return `<p class="text-[11px] text-slate-400 mb-3"><i class="fa-regular fa-square-check mr-1"></i>Marque os lançamentos na lista para ver a soma.</p>`;
-            const net = r - d;
+            const net = r - d, net2 = r2 - d2, hasPart = Math.abs(net - net2) > 0.004;
             return `<div class="flex flex-wrap items-center gap-x-6 gap-y-1 p-3.5 mb-3 rounded-2xl bg-teal-50 dark:bg-teal-950/40 text-sm text-slate-700 dark:text-slate-200">
                 <b>${n} selecionado${n > 1 ? 's' : ''}</b>
                 <span>Receitas: <b class="text-emerald-600">R$ ${money(r)}</b></span>
                 <span>Despesas: <b class="text-rose-600">R$ ${money(d)}</b></span>
-                <span>Soma (receitas − despesas): <b class="${net >= 0 ? 'text-teal-600' : 'text-rose-600'}">R$ ${money(net)}</b></span>
+                <span>${hasPart ? 'Diferença total' : 'Soma (receitas − despesas)'}: <b class="${net >= 0 ? 'text-teal-600' : 'text-rose-600'}">R$ ${money(net)}</b></span>
+                ${hasPart ? `<span>Diferença em aberto: <b class="${net2 >= 0 ? 'text-teal-600' : 'text-rose-600'}">R$ ${money(net2)}</b></span>` : ''}
                 <span class="ml-auto flex items-center gap-3"><button onclick="openBulkEdit('fin')" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold shadow"><i class="fa-solid fa-pen-to-square mr-1"></i>Editar mais</button>
                 <button onclick="finSelClear()" class="text-xs font-semibold underline text-teal-700 dark:text-teal-300">Limpar seleção</button></span>
             </div>`;
